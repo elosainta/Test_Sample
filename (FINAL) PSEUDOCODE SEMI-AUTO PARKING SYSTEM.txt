@@ -1,0 +1,236 @@
+INITIALIZE CONST FLOOR = 2
+INITIALIZE CONST ROWS = 5
+INITIALIZE CONST COLUM = 5
+INITIALIZE CONST BASERATE = 4.0
+INITIALIZE CONST PERSECOND = 3600.0
+INITIALIZE CONST GATEWAY_ROW = 2
+INITIALIZE CONST GATEWAY_COL = 2
+
+timespec getTime()
+    SET currentTime = current system time using CLOCK_REALTIME
+RETURN currentTime
+
+string formatTime(time_t rawTime)
+    CONVERT rawTime into "HH:MM" format string
+RETURN formatted string
+
+double calcStartTime(timespec start, timespec end)
+    RETURN (end.seconds - start.seconds) + (end.nanoseconds - start.nanoseconds) / 1e9
+
+void disParkingLot(string plateNumbers[FLOOR][ROWS][COLUM])
+    FOR floor = 0 TO FLOOR - 1, Step 1
+        Show "Floor " + (floor + 1) + ":"
+        Show "   "
+		FOR col = 0 to COLUM - 1, step 1 
+            Show c + 1, "   "
+		END FOR
+        Show newline
+        FOR row = 0 TO ROWS - 1, Step 1
+            Show row + 1, " "
+            FOR col = 0 TO COLUM - 1, Step 1
+                IF (row == GATEWAY_ROW && col == GATEWAY_COL)
+                    Show "[O] "
+                ELSE IF plateNumbers[floor][row][col] == " "
+                    Show "[ ] "
+                ELSE
+                    Show "[X] "
+                END IF
+            END FOR
+            Show newline
+        END FOR
+    END FOR
+RETURN
+
+bool nearestParking(int &availFloor, int &availRow, int &availCol, string plateNumbers[FLOOR][ROWS][COLUM])
+    SET maxDistance = ROWS + COLUM
+    SET found = FALSE
+    FOR floor = 0 TO FLOOR - 1, Step 1
+        FOR row = 0 TO ROWS - 1, Step 1
+            FOR col = 0 TO COLUM - 1, Step 1
+                IF plateNumbers[floor][row][col] == "" && !(row == GATEWAY_ROW && col == GATEWAY_COL)
+                    SET distance = ABS(row - GATEWAY_ROW) + ABS(col - GATEWAY_COL)
+                    IF distance < maxDistance
+                        SET maxDistance = distance	
+                        SET availFloor = floor
+                        SET availRow = row
+                        SET availCol = col
+                        SET found = TRUE
+                    END IF
+                END IF
+            END FOR
+        END FOR
+    END FOR
+RETURN found
+
+float calcFees(double seconds)
+    SET FLOAT fee = 0.0, discount = 0.0
+    IF seconds >= PERSECOND
+        SET fee = (seconds / PERSECOND) * BASERATE
+        GET current month from system time
+        IF current month == February || current month == April || current month == December
+            SET discount = fee * 0.20
+        END IF
+    END IF
+RETURN fee - discount
+
+void parkVehicle(string plateNumbers[FLOOR][ROWS][COLUM], timespec startTimes[FLOOR][ROWS][COLUM], endTimes[floor][row][column])
+    SET INT availFloor, availRow, availCol 
+    IF nearestParking(availFloor, availRow, availCol, plateNumbers) == TRUE
+        Show "Enter vehicle plate number: "
+        Read plateNumbers[availFloor][availRow][availCol]
+        SET startTimes[availFloor][availRow][availCol] = getTime()
+		SET endTimes[floor][row][column].seconds = 0
+        Show "Vehicle parked at Floor " + (availFloor + 1) + ", Row " + (availRow + 1) + ", Column " + (availCol + 1)
+    ELSE
+        Show "No available parking spots."
+    END IF
+RETURN
+
+void exitVehicle(string plateNumbers[FLOOR][ROWS][COLUM], timespec startTimes[FLOOR][ROWS][COLUM], timespec endTimes[FLOOR][ROWS][COLUM],
+                 double durations[FLOOR][ROWS][COLUM], float fees[FLOOR][ROWS][COLUM],string exitedVehicles[FLOOR * ROWS * COLUM][5],
+                 int &exitedCount, double &minDur, double &maxDur, string &minPlate, string &maxPlate,float &totalFee, double &avgDur, int &CountOver1Hour)
+				 
+    Show "Enter vehicle plate number: "
+    Read plateNumber
+    SET found = FALSE
+	
+    FOR floor = 0 TO FLOOR - 1, Step 1
+        FOR row = 0 TO ROWS - 1, Step 1
+            FOR col = 0 TO COLUM - 1, Step 1
+                IF plateNumbers[floor][row][col] == plateNumber
+                    SET endTimes[floor][row][col] = getTime()
+                    SET durations[floor][row][col] = calcStartTime(startTimes[floor][row][col], endTimes[floor][row][col])
+                    SET fees[floor][row][col] = calcFees(durations[floor][row][col])
+                    storeExitedVehicle(plateNumber, endTimes[floor][row][col].seconds, startTimes[floor][row][col].seconds,
+                                         durations[floor][row][col], fees[floor][row][col],
+                                         exitedVehicles, exitedCount)
+                    
+                    IF durations[floor][row][col] > 0
+                        IF exitedCount == 1
+                            SET minDur = maxDur = durations[floor][row][col]
+                            SET minPlate = maxPlate = plateNumbers[floor][row][col]
+                        ELSE
+                            IF durations[floor][row][col] < minDur
+                                SET minDur = durations[floor][row][col]
+                                SET minPlate = plateNumbers[floor][row][col]
+                            END IF
+                            IF durations[floor][row][col] > maxDur
+                                SET maxDur = durations[floor][row][col]
+                                SET maxPlate = plateNumbers[floor][row][col]
+                            END IF
+                        END IF
+                    END IF
+                    
+                    SET totalFee = totalFee + fees[floor][row][col]
+                    SET totalDur = totalDur + durations[floor][row][col]
+					SET avgDur = totalDur / exitedCount
+                    IF durations[floor][row][col] >= PERSECOND
+                        CountOver1Hour++
+                    END IF
+					
+                    SET plateNumbers[floor][row][col] = ""
+                    Show "Vehicle exited. Total time parked: " + durations[floor][row][col] + " seconds"
+                    Show "Total fee: RM" + fees[floor][row][col]
+                    RETURN
+                END IF
+            END FOR
+        END FOR
+    END FOR
+    IF found == FALSE
+        Show "Vehicle not found."
+    END IF
+RETURN
+
+void viewCarDetails(string plateNumbers[FLOOR][ROWS][COLUM], timespec startTimes[FLOOR][ROWS][COLUM],timespec endTimes[FLOOR][ROWS][COLUM],
+					double durations[FLOOR][ROWS][COLUM],float fees[FLOOR][ROWS][COLUM], string exitedVehicles[FLOOR * ROWS * COLUM][5], int exitedCount)
+					
+    Show "Enter vehicle plate number: "
+    Read plateNumber
+    FOR floor = 0 TO FLOOR - 1, Step 1
+        FOR row = 0 TO ROWS - 1, Step 1
+            FOR col = 0 TO COLUM - 1, Step 1
+                IF plateNumbers[floor][row][col] == plateNumber
+                    Show "Vehicle Details (Still Parked):"
+                    Show "Plate Number: " + plateNumber
+                    Show "Location: Floor " + (floor + 1) + ", Row " + (row + 1) + ", Column " + (col + 1)
+                    Show "Entry Time: " + formatTime(startTimes[floor][row][col].seconds)
+                    Show "Exit Time: " + (IF endTimes[floor][row][col].seconds THEN formatTime(endTimes[floor][row][col].seconds) ELSE "N/A")
+                    RETURN
+                END IF
+            END FOR
+        END FOR
+    END FOR
+    FOR i = 0 TO exitedCount - 1, Step 1
+        IF exitedVehicles[i][0] == plateNumber
+            Show "Vehicle Details (Exited):"
+            Show "Plate Number: " + exitedVehicles[i][0]
+            Show "Entry Time: " + exitedVehicles[i][2]
+            Show "Exit Time: " + exitedVehicles[i][1]
+            Show "Duration: " + exitedVehicles[i][3] + " seconds"
+            Show "Fee: " + exitedVehicles[i][4]
+            RETURN
+        END IF
+    END FOR
+    Show "Vehicle not found."
+RETURN
+
+void viewSystemDetails(double minDur, double maxDur, string minPlate, string maxPlate, int exitedCount,float totalFee, double avgDur, int CountOver1Hour)
+
+    IF exitedCount <= 0
+        Show "Vehicle with the highest parking duration: N/A"
+        Show "Vehicle with the lowest parking duration: N/A"
+        Show "Average Parking Duration: N/A"
+        Show "Number of vehicles parked for more than one hour: N/A"
+        Show "Total Revenue: N/A"
+    ELSE
+        Show "Vehicle with the highest parking duration: " + maxPlate + " : " + maxDur + " Seconds"
+        Show "Vehicle with the lowest parking duration: " + minPlate + " : " + minDur + " Seconds"
+        Show "Average Parking Duration: " + avgDur
+        Show "Number of vehicles parked for more than one hour: " + CountOver1Hour
+        Show "Total Revenue: " + totalFee
+    END IF
+RETURN
+
+void storeExitedVehicle(string plateNumber, time_t exitTime, time_t entryTime, double duration, float fee,string exitedVehicles[FLOOR * ROWS * COLUM][5], int &exitedCount)
+
+    IF exitedCount < (FLOOR * ROWS * COLUM) - 1
+        SET exitedVehicles[exitedCount][0] = plateNumber
+        SET exitedVehicles[exitedCount][1] = formatTime(exitTime)
+        SET exitedVehicles[exitedCount][2] = formatTime(entryTime)
+        SET exitedVehicles[exitedCount][3] = FORMAT duration to 2 decimal places
+        SET exitedVehicles[exitedCount][4] = "RM" + FORMAT fee to 2 decimal places
+        exitedCount++
+    END IF
+RETURN
+
+START
+    SET string choice, minPlate, maxPlate
+    SET double minDur, maxDur, avgDur
+    SET float totalFee = 0.0
+    SET int CountOver1Hour = 0, exitedCount = 0
+    SET string plateNumbers[FLOOR][ROWS][COLUM] = {}
+    SET timespec startTimes[FLOOR][ROWS][COLUM] = {}
+    SET timespec endTimes[FLOOR][ROWS][COLUM] = {}
+    SET double durations[FLOOR][ROWS][COLUM] = {}
+    SET float fees[FLOOR][ROWS][COLUM] = {}
+    SET string exitedVehicles[FLOOR * ROWS * COLUM][5]
+    WHILE TRUE
+        menu(choice)
+        IF choice == "1"
+            parkVehicle(plateNumbers, startTimes, endTimes)
+        ELSE IF choice == "2"
+            exitVehicle(plateNumbers, startTimes, endTimes, durations, fees, exitedVehicles, exitedCount, minDur, maxDur, minPlate, maxPlate, totalFee, avgDur, CountOver1Hour)
+        ELSE IF choice == "3"
+            disParkingLot(plateNumbers)
+        ELSE IF choice == "4"
+            viewCarDetails(plateNumbers, startTimes, endTimes, durations, fees, exitedVehicles, exitedCount)
+        ELSE IF choice == "5"
+            viewSystemDetails(minDur, maxDur, minPlate, maxPlate, exitedCount, totalFee, avgDur, CountOver1Hour)
+        ELSE IF choice == "6"
+            Show "Thank You for using our service!"
+            BREAK
+        ELSE
+            Show "Invalid choice. Please try again."
+        END IF
+    END WHILE
+END
